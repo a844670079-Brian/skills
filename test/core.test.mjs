@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
+import ExcelJS from 'exceljs'
+import {unzipSync,zipSync} from 'fflate'
 import {definitions,payment,route,validate} from '../core/catalog.mjs'
 import {execute,preflight,verify,mask,modelURL,compactLog} from '../core/engine.mjs'
 import {workbook,extract,config,provider} from '../core/io.mjs'
@@ -83,4 +85,25 @@ test('Excel 导出后再读取内容',async()=>{
  assert.match(body,/验证码/)
  assert.match(body,/未执行/)
  assert.match(body,/待复核/)
+})
+test('导入命名空间前缀和绝对表格关系的 Excel',async()=>{
+ const source=new ExcelJS.Workbook(),sheet=source.addWorksheet('用例')
+ sheet.addTable({name:'CasesTable',ref:'A1',headerRow:true,columns:[{name:'标题'}],rows:[['Representative case']]})
+ const files=unzipSync(Buffer.from(await source.xlsx.writeBuffer()))
+ const encoder=new TextEncoder(),decoder=new TextDecoder()
+ for(const [name,data] of Object.entries(files)){
+  if(/^xl\/.*\.xml$/i.test(name)){
+   let xml=decoder.decode(data)
+   const namespace=xml.match(/\bxmlns="([^"]+)"/)?.[1]
+   if(namespace){
+    xml=xml.replace(/<(\/?)([A-Za-z_][\w.-]*)(?=[\s/>])/g,'<$1x:$2')
+    xml=xml.replace(/<x:([A-Za-z_][\w.-]*)(?=[\s/>])/,(_,tag)=>`<x:${tag} xmlns:x="${namespace}"`)
+    files[name]=encoder.encode(xml)
+   }
+  }else if(/^xl\/worksheets\/_rels\/sheet\d+\.xml\.rels$/i.test(name)){
+   files[name]=encoder.encode(decoder.decode(data).replace(/Target="\.\.\/tables\//g,'Target="/xl/tables/'))
+  }
+ }
+ const {body}=await extract('cases.xlsx',zipSync(files))
+ assert.match(body,/Representative case/)
 })

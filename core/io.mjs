@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs'
 import mammoth from 'mammoth'
-import {unzipSync} from 'fflate'
+import {unzipSync,zipSync} from 'fflate'
 import {spawnSync} from 'node:child_process'
 import {defaultBase,modelURL} from './engine.mjs'
 import {fields, definitions} from './catalog.mjs'
@@ -28,6 +28,26 @@ export function provider(saved){
  if(!c.hasKey&&!c.isLocal)throw Error('请先在模型设置中配置密钥')
  return {...c,key:saved.secret?dpapi(saved.secret,false):c.env?process.env.OPENAI_API_KEY:''}
 }
+function normalizeSpreadsheetXml(xml){
+ const namespaces=[...xml.matchAll(/\bxmlns:([A-Za-z_][\w.-]*)=["']([^"']+)["']/g)]
+  .filter(([, ,uri])=>uri==='http://schemas.openxmlformats.org/spreadsheetml/2006/main'||uri==='http://schemas.openxmlformats.org/drawingml/2006/main')
+  .map(([,prefix])=>prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))
+ if(!namespaces.length)return xml
+ return xml.replace(new RegExp(`<(/?)(?:${namespaces.join('|')}):([A-Za-z_][\\w.-]*)(?=[\\s/>])`,'g'),'<$1$2')
+}
+function normalizeXlsx(bytes){
+ const files=unzipSync(bytes),decoder=new TextDecoder(),encoder=new TextEncoder()
+ for(const [name,data] of Object.entries(files)){
+  if(/\.xml$/i.test(name)){
+   const xml=decoder.decode(data),normalized=normalizeSpreadsheetXml(xml)
+   if(normalized!==xml)files[name]=encoder.encode(normalized)
+  }else if(/^xl\/worksheets\/_rels\/sheet\d+\.xml\.rels$/i.test(name)){
+   const xml=decoder.decode(data),normalized=xml.replace(/Target=(["'])\/xl\/tables\//g,'Target=$1../tables/')
+   if(normalized!==xml)files[name]=encoder.encode(normalized)
+  }
+ }
+ return zipSync(files)
+}
 export async function extract(name,bytes){
  let body=''
  if(/\.(docx|xlsx)$/i.test(name)){
@@ -36,7 +56,7 @@ export async function extract(name,bytes){
   if(/\.docx$/i.test(name))body=(await mammoth.extractRawText({buffer:bytes})).value
   else{
    const book=new ExcelJS.Workbook()
-   await book.xlsx.load(bytes)
+   await book.xlsx.load(normalizeXlsx(bytes))
    for(const sheet of book.worksheets){
     body+=sheet.name+'\n'
     sheet.eachRow(row=>{if(body.length>40000)throw Error('表格提取内容超过 40000 字，请拆分');body+=row.values.slice(1).map(x=>x?.richText?x.richText.map(a=>a.text).join(''):x?.text||x?.result||String(x??'')).join('\t')+'\n'})
