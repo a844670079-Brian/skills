@@ -166,10 +166,20 @@ dt{color:var(--label-2)}
 dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 dd div+div{margin-top:5px}
 .case-line{justify-content:space-between;align-items:flex-start;border-top:1px solid var(--separator);padding:0 2px}
-.case-line details{flex:1}
+.cases-list{display:block;grid-column:1/-1;min-width:0;width:100%}
+.case-line details{flex:1;min-width:0}
+.case-line summary{display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0}
+.case-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .case-line summary b{color:var(--accent-text);font-size:.81rem;padding:0 9px}
 .case-line small{margin-right:12px}
 .case-line em{margin-left:10px;display:inline-block}
+.site-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto;background:var(--bg-grouped);padding:14px;border-radius:10px;font:inherit}
+.site-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.site-controls span{background:var(--bg-grouped);border-radius:8px;padding:5px 9px;font-size:.82rem}
+.site-steps{padding-left:24px}
+.site-steps li{padding:6px 0}
+.site-steps em{margin-left:8px}
+.site-results{display:grid;gap:12px;padding:16px 22px;overflow-wrap:anywhere}
 .run{font-size:.8rem;padding:4px 9px;min-height:30px;margin:10px 0}
 .asset{white-space:normal;width:100%;text-align:left;padding:19px 23px;gap:16px;overflow-wrap:anywhere}
 .asset+.asset{border-top:1px solid var(--separator)}
@@ -267,7 +277,8 @@ footer .toolbar{width:100%}
  .modal-body{gap:12px}
  .field input,.field textarea{font-size:1rem}
  .modal-head{padding-block:9px}
- .case-line summary{line-height:2}
+ .case-line summary{line-height:2;white-space:normal;flex-wrap:wrap}
+ .case-title{white-space:normal;overflow:visible}
  .case-line summary b{padding-left:0}
  dl>div{display:block}
  dt{font-size:.85rem;margin-bottom:5px}

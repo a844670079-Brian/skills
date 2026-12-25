@@ -10,9 +10,11 @@ import {execute,preflight,verify,chat,mask,compactLog} from './core/engine.mjs'
 import {retrieve} from './core/local.mjs'
 import {config,provider,extract,workbook} from './core/io.mjs'
 import {chatgptConfig,chatgptStatus} from './core/chatgpt.mjs'
+import {normalizeSiteUrl,openSite,inspectSite,createSitePlan,startSiteRun,resumeSiteRun,siteRunRecord,closeSite} from './core/site-browser.mjs'
 
 const root=path.dirname(fileURLToPath(import.meta.url)), port=+(process.env.PORT||3344)
 const dir=process.env.TESTFLOW_DATA||path.join(root,'data')
+const siteProfile=path.join(dir,'web-test-profile')
 fs.mkdirSync(dir,{recursive:true})
 const db=new DatabaseSync(path.join(dir,'testflow.sqlite'))
 db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS store (kind TEXT, project TEXT, id TEXT, value TEXT, PRIMARY KEY(kind,project,id))')
@@ -38,6 +40,9 @@ if(!list('project','').length){
  save('project','',{id:'main',name:'我的项目'})
  db.exec('COMMIT')
 }
+for(const project of list('project',''))for(const run of list('browser-run',project.id)){
+ if(['running','awaiting-confirmation'].includes(run.status))save('browser-run',project.id,{...run,status:'interrupted',updated:Date.now()})
+}
 const requestSchema=z.object({title:z.string().max(120).optional(),text:z.string().max(40000).optional(),id:z.enum(Object.keys(definitions)).optional(),values:z.array(z.string().max(40000)).max(4).optional(),knowledge:z.boolean().optional(),model:z.union([z.boolean(),z.literal('chatgpt')]).optional()})
 const required=z.string().trim().min(1)
 const fileMap={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css'],'/logo.svg':['logo.svg','image/svg+xml'],'/flight.svg':['flight.svg','image/svg+xml']}
@@ -47,7 +52,7 @@ async function api(action,b){
  ensure(get('project','',p),'项目不存在，请重新选择')
  switch(action){
   case 'chatgpt-status':return chatgptStatus(b.refresh===true)
-  case 'state':return {projects:list('project',''),tasks:list('task',p).sort((a,b)=>b.created-a.created),assets,defs:Object.values(defs).map(formatDef),categories,payment,checks,model:config(settings())}
+  case 'state':return {projects:list('project',''),tasks:list('task',p).sort((a,b)=>b.created-a.created),assets,defs:Object.values(defs).map(formatDef),categories,payment,checks,model:config(settings()),siteUrl:get('site',p,'config')?.url||'',siteRuns:list('browser-run',p).slice(0,20)}
   case 'project':{
    const name=required.max(32).parse(b.name)
    ensure(!list('project','').some(x=>x.name===name),'已有同名项目')
@@ -118,6 +123,35 @@ async function api(action,b){
    return config(c)
   }
   case 'ping':await chat(provider(settings()),'Reply only OK','Connection test');return {ok:true}
+  case 'site-config':{
+   const target=normalizeSiteUrl(b.url)
+   return save('site',p,{id:'config',url:target.url,origin:target.origin})
+  }
+  case 'site-open':{
+   const saved=ensure(get('site',p,'config'),'请先配置并确认 QA 测试站地址')
+   return openSite(saved.url,siteProfile)
+  }
+  case 'site-inspect':{
+   const saved=ensure(get('site',p,'config'),'请先配置 QA 测试站地址')
+   return inspectSite(saved.url)
+  }
+  case 'site-plan':{
+   const saved=ensure(get('site',p,'config'),'请先配置 QA 测试站地址')
+   const caseText=required.max(5000).parse(b.caseText)
+   const model=z.union([z.boolean(),z.literal('chatgpt')]).parse(b.model)
+   const cfg=model==='chatgpt'?chatgptConfig():model?provider(settings()):null
+   ensure(cfg,'网页测试计划需要 ChatGPT 或已配置的 API 模型；本地规则不能安全生成浏览器操作')
+   return createSitePlan({project:p,url:saved.url,caseText,cfg})
+  }
+  case 'site-run':{
+   const planId=required.max(64).parse(b.planId),saved=ensure(get('site',p,'config'),'请先配置 QA 测试站地址')
+   return startSiteRun(p,planId,saved.origin,run=>save('browser-run',p,siteRunRecord(run)))
+  }
+  case 'site-resume':{
+   const runId=required.max(64).parse(b.runId),approve=z.boolean().parse(b.approve),saved=ensure(get('site',p,'config'),'请先配置 QA 测试站地址')
+   return resumeSiteRun(p,runId,approve,saved.origin,run=>save('browser-run',p,siteRunRecord(run)))
+  }
+  case 'site-close':return closeSite()
  }
  throw Error('未知操作')
 }
@@ -150,4 +184,16 @@ const server=http.createServer(async(req,res)=>{
  }
 })
 server.listen(port,'127.0.0.1',()=>console.log('TestFlow http://127.0.0.1:'+port))
+let shuttingDown=false
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{
+ if(shuttingDown)return
+ shuttingDown=true
+ const timer=setTimeout(()=>process.exit(1),5000)
+ timer.unref()
+ server.close(async()=>{
+  try{await closeSite()}catch(error){console.error('Failed to close test browser:',error)}
+  clearTimeout(timer)
+  process.exit(0)
+ })
+})
 

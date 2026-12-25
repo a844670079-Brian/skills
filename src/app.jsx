@@ -5,7 +5,7 @@ import {LayoutDashboard,ListChecks,History,BookOpen,Blocks,Settings2,PanelLeft,C
 const ctx=createContext()
 const useApp=()=>useContext(ctx)
 const icons={cases:ClipboardCheck,bug:Bug,logs:ScrollText,sql:Database,regression:RefreshCcw,report:ChartNoAxesCombined,prompt:Braces}
-const routes={home:['工作台',LayoutDashboard],history:['任务记录',History],cases:['测试用例',ListChecks],report:['测试报告',FileText],knowledge:['知识库',BookOpen],skills:['技能中心',Blocks],settings:['模型设置',Settings2],help:['使用指南',CircleHelp],task:['任务详情',ClipboardCheck]}
+const routes={home:['工作台',LayoutDashboard],history:['任务记录',History],cases:['测试用例',ListChecks],report:['测试报告',FileText],site:['网页测试',Monitor],knowledge:['知识库',BookOpen],skills:['技能中心',Blocks],settings:['模型设置',Settings2],help:['使用指南',CircleHelp],task:['任务详情',ClipboardCheck]}
 const tags={cases:'用例生成',bug:'Bug 分析',logs:'日志排查',sql:'SQL 分析',regression:'回归清单',report:'测试报告',prompt:'Prompt 测试'}
 const when=t=>new Date(t).toLocaleString('sv-SE').slice(5,16)
 const nameOf=x=>x.review?'已复核':'待复核'
@@ -86,7 +86,7 @@ function App(){
  if(!data)return <div className="empty">{message||'正在打开工作台…'}</div>
  const value={data,api,project,modal,show,go,submit,perform,mutate,alert,load,copy,model,setModel,knowledge,toggle,busy,change}
  const task=data.tasks.find(t=>t.id===detail)
- const views={home:Home,history:HistoryView,cases:Cases,report:Reports,skills:Skills,knowledge:Knowledge,settings:Settings,help:Guide,task:Task}
+ const views={home:Home,history:HistoryView,cases:Cases,report:Reports,site:SiteTesting,skills:Skills,knowledge:Knowledge,settings:Settings,help:Guide,task:Task}
  const Page=views[page],panel={project:Projects,search:SearchBox,form:Form,asset:Asset,skill:Skill,review:Review,edit:Edit,run:Run}[modal?.type]
  const projectName=data.projects.find(p=>p.id===project)?.name
  function nav(k){
@@ -97,7 +97,7 @@ function App(){
  return <ctx.Provider value={value}><div className={'shell '+(fold?'fold':'')}>
  <aside><button className="brand" onClick={()=>go('home')}><img src="/logo.svg" alt=""/><strong>TestFlow</strong></button>
  <button className="project" aria-label="切换项目" onClick={()=>show({type:'project'})} title="切换项目"><FolderKanban/><span>{projectName}</span><ChevronsUpDown size={15}/></button>
- <div className="group">工作空间</div>{['home','history','cases','report'].map(nav)}
+ <div className="group">工作空间</div>{['home','history','cases','report','site'].map(nav)}
  <div className="group">资源管理</div>{['knowledge','skills'].map(nav)}
  <div className="fill"/>{nav('help')}{nav('settings')}
  <div className="machine"><span className="online"/><span>本地服务运行中</span></div></aside>
@@ -111,7 +111,7 @@ function App(){
  <button className="avatar" onClick={()=>go('settings')} title="本机模型设置">QA</button>
  </header>
  <main key={page+detail}><Page task={task}/></main>
- <nav>{['home','history','cases','knowledge','skills'].map(nav)}</nav></div></div>
+ <nav>{['home','history','cases','site','knowledge','skills'].map(nav)}</nav></div></div>
  {Panel&&<Panel key={modal.type+(modal.id||'')} {...modal} close={()=>!busy&&show(null)}/>}
  {(message||busy)&&<div popover="manual" ref={el=>{if(el&&!el.matches(':popover-open'))el.showPopover()}} role="status" className="toast">{busy&&<LoaderCircle className="spin"/>}{message||busy}</div>}
  </ctx.Provider>
@@ -205,7 +205,7 @@ function CaseRows({t,s,q='',filter=''}){
   const run=t.execution[s.id+'-'+i]||{status:'未执行',note:''}
   if(filter&&run.status!==filter||q&&!JSON.stringify(r).toLowerCase().includes(q.toLowerCase()))return null
   return <div key={i} className="case-line">
-   <details><summary><b>{r.priority}</b><small>{r.id}</small>{r.title}<em>{r.category}</em></summary>
+   <details><summary><b>{r.priority}</b><small>{r.id}</small><span className="case-title">{r.title}</span><em>{r.category}</em></summary>
    <dl>{[['前置条件',r.precondition],['测试步骤',r.steps],['预期结果',r.expected],['执行备注',run.note]].map(([key,val])=>val&&<div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl></details>
    <button className={'run '+(run.status==='失败'?'red':run.status==='通过'?'green':'')} onClick={()=>show({type:'run',t,s,index:i,run,item:r})}>{run.status}<ChevronDown/></button>
   </div>})}</div>
@@ -223,6 +223,68 @@ function Cases(){
  return <><Header title="测试用例" sub="展开查看步骤和预期，点击右侧状态记录实际执行结果。"><button className="primary" onClick={()=>show({type:'form',id:'cases'})}><Plus/>生成用例</button></Header>
  <div className="row filters"><input placeholder="搜索用例内容" type="search" value={q} onChange={e=>set(e.target.value)}/><select value={filter} onChange={e=>choose(e.target.value)}><option value="">全部状态</option>{['通过','失败','阻塞','未执行'].map(x=><option key={x}>{x}</option>)}</select></div>
  {rows.map(([t,s])=><section className="panel block" key={t.id+s.id}><button className="line" onClick={()=>go('task',t.id)}><Icon id={s.id}/>{t.title}<ChevronRight/></button><CaseRows {...{t,s,q,filter}}/></section>)}{!rows.length&&<Empty/>}</>
+}
+function SiteTesting(){
+ const {api,perform,alert,model,data,project,load}=useApp()
+ const [url,setUrl]=state(data.siteUrl),[caseText,setCase]=state(''),[snapshot,setSnapshot]=state(),[plan,setPlan]=state(),[run,setRun]=state()
+ effect(()=>{setUrl(data.siteUrl)},[data.siteUrl,project])
+ const connected=!!snapshot
+ async function open(){
+  if(!url.trim())return alert('请填写 QA 测试站的 HTTPS 地址')
+  if(!window.confirm('将打开隔离的 Chrome 测试浏览器，仅访问此处配置的站点。请确认这是你有权测试的 QA 环境；账号和密码请在浏览器窗口中手动输入。'))return
+  perform(async()=>{
+   const saved=await api('site-config',{url:url.trim()});setUrl(saved.url);await load()
+   setSnapshot(await api('site-open'));setPlan(null);setRun(null)
+  },'正在打开测试浏览器')
+ }
+ function inspect(){perform(async()=>{setSnapshot(await api('site-inspect'));setPlan(null)},'正在读取网页')}
+ function closeBrowser(){perform(async()=>{await api('site-close');setSnapshot(null);setPlan(null);setRun(null)},'正在关闭测试浏览器')}
+ function generate(){
+  if(!snapshot)return alert('请先打开测试浏览器并读取页面')
+  if(!caseText.trim())return alert('请填写要验证的测试目标')
+  if(!model)return alert('请先切换到 ChatGPT 或 API 模型；本地规则不能安全规划网页操作')
+  const destination=model==='chatgpt'?'ChatGPT（Codex）':data.model.isLocal?'本机 API 模型':data.model.base+' · '+data.model.model
+  if(!window.confirm('当前页面的可见文字和测试目标将发送给 '+destination+' 生成步骤。密码、验证码字段和输入框当前值不会读取；请勿在测试目标中填写账号密码。继续吗？'))return
+  perform(async()=>{setPlan(await api('site-plan',{caseText,model}));setRun(null)},'正在生成网页测试步骤')
+ }
+ async function follow(result){
+  setRun(result)
+  if(result.status==='awaiting-confirmation'){
+   const pending=result.pending
+   const approved=window.confirm('第 '+pending.index+' 步需要你确认：\n'+pending.description+'\n\n'+pending.reason+'\n\n确认这是 QA 环境中的预期操作后，是否继续？')
+   const next=await api('site-resume',{runId:result.id,approve:approved})
+   return follow(next)
+  }
+ }
+ function execute(){
+  if(!plan)return
+  if(!window.confirm('开始运行此计划？普通步骤会自动执行；提交、删除、保存、支付等关键操作会暂停并逐项询问。'))return
+  perform(async()=>follow(await api('site-run',{planId:plan.id})),'正在执行网页测试')
+ }
+ return <>
+ <Header title="网页测试" sub="在隔离的 Chrome 中查看 QA 页面，并运行经过校验的有限操作。"/>
+ <section className="panel block stack">
+  <label className="field">QA 测试站 HTTPS 地址<input value={url} maxLength={1000} placeholder="https://qa.example.com/" onChange={e=>setUrl(e.target.value)}/></label>
+  <div className="row wrap"><button className="primary" onClick={open}>打开浏览器并登录<ArrowRight/></button><button className="outline" disabled={!connected} onClick={inspect}>重新读取页面</button><button className="outline" disabled={!connected} onClick={closeBrowser}>关闭测试浏览器</button></div>
+  <p>首次打开会启动独立 Chrome 窗口。请在该窗口手动登录，TestFlow 不接收或保存密码。浏览器会话保存在本机 data/web-test-profile；导航限制在当前配置的域名。</p>
+ </section>
+ {snapshot&&<section className="panel block stack">
+  <div><h3>{snapshot.title||'当前网页'}</h3><p className="meta">{snapshot.url}</p></div>
+  <details><summary>页面可读文字（最多 12000 字）</summary><pre className="site-text">{snapshot.text||'页面暂无可读文字'}</pre></details>
+  <details><summary>可操作控件（{snapshot.controls.length}）</summary><div className="site-controls">{snapshot.controls.map((c,i)=><span key={i}>{c.role} · {c.name}{c.disabled?' · 禁用':''}</span>)}</div></details>
+ </section>}
+ <section className="panel block stack">
+  <label className="field">测试目标<textarea rows={4} maxLength={5000} value={caseText} placeholder="描述要验证的场景和预期结果；不要填写密码、验证码或令牌。认证请先在上方的独立浏览器中手动完成。" onChange={e=>setCase(e.target.value)}/></label>
+  <div className="row wrap"><Engine/><button className="primary" disabled={!snapshot||!model} onClick={generate}>读取页面并生成测试步骤<WandSparkles/></button>{!model&&<span className="meta">网页步骤需要 ChatGPT 或 API 模型</span>}</div>
+ </section>
+ {plan&&<section className="panel block stack">
+  <div><h3>待执行计划 · {plan.title||'页面测试'}</h3><p className="meta">页面变化后需重新读取并生成计划。</p></div>
+  <ol className="site-steps">{plan.steps.map((step,i)=><li key={i}>{step.description}{step.sensitive&&<em>执行前需确认</em>}</li>)}</ol>
+  <div className="row wrap"><button className="primary" disabled={!!run&&['completed','cancelled','failed'].includes(run.status)} onClick={execute}>开始执行<Play/></button>{run&&<Pill ok={run.status==='completed'}>{({completed:'已完成',cancelled:'已取消',failed:'失败','awaiting-confirmation':'等待确认',running:'执行中'})[run.status]||run.status}</Pill>}</div>
+  {run&&<div className="site-results">{run.results.map(r=><div key={r.index}><Pill ok={r.status==='passed'}>第 {r.index} 步 · {r.status==='passed'?'通过':'失败'}</Pill>　{r.description}</div>)}</div>}
+ </section>}
+ {data.siteRuns.length>0&&<><Header title="最近执行记录"/><section className="panel site-results">{data.siteRuns.slice(0,10).map(item=><div key={item.id}><Pill ok={item.status==='completed'}>{item.status==='completed'?'已完成':item.status==='cancelled'?'已取消':item.status==='failed'?'失败':item.status==='interrupted'?'服务重启，需重新生成':'等待确认'}</Pill>　{new Date(item.started).toLocaleString()}　{item.url}　{item.results.length}/{item.steps.length} 步</div>)}</section></>}
+ </>
 }
 function Edit({t,s,close}){
  const {alert,mutate}=useApp(),[output,set]=state(s.output),[cases,write]=state(JSON.stringify(s.output.cases,null,2))
@@ -351,7 +413,8 @@ function Guide(){
  ['02　选择生成方式','本地规则根据关键词和固定场景生成初稿，支付和验证码有专项规则。其他需求请修改通用用例。选择模型后仅主任务调用一次，最多引用两段各 450 字的知识。长日志自动节选。请先脱敏。也可以复制给 Codex 手动分析。'],
  ['03　执行与复核','在任务详情核对每一步的证据。先修改草稿，再记录执行状态和备注。点击生成报告，补充真实缺陷统计。复核后锁定分析，仍能记录执行进度。导出时会注明复核状态。'],
  ['04　沉淀项目知识','将有效经验整理为知识并人工发布。知识库按关键词检索，每步最多四条。技能中心可调整触发词和模型指令，发布前自动验证本地案例。'],
- ['05　数据与备份','本机单用户使用，数据存放于 data/testflow.sqlite。任务包含原始输入，请妥善保管。关闭服务后复制整个 data 文件夹即可备份。密钥与当前 Windows 账户绑定。']].map(([title,p])=><div key={title}><h3>{title}</h3><p>{p}</p></div>)}
+ ['05　网页测试','在「网页测试」配置授权的 QA HTTPS 地址，用隔离 Chrome 手动登录。生成步骤前会确认页面文字发送给当前模型；密码框和值不读取。执行只允许受限动作，提交、删除等关键步骤需逐项确认。登录会话保存在本机 data/web-test-profile，请妥善保护。'],
+ ['06　数据与备份','本机单用户使用，数据存放于 data/testflow.sqlite。任务包含原始输入，请妥善保管。关闭服务后复制整个 data 文件夹即可备份。密钥与当前 Windows 账户绑定。']].map(([title,p])=><div key={title}><h3>{title}</h3><p>{p}</p></div>)}
  <div className="row wrap"><button className="primary" onClick={()=>go('home')}>返回工作台</button><button className="outline" onClick={()=>go('settings')}>配置模型</button><button className="outline" onClick={()=>go('report')}>查看报告</button></div></section></>
 }
 createRoot(document.getElementById('app')).render(<App/>)
