@@ -17,6 +17,15 @@ try{
  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('服务未启动')})])
  const state=await (await post('state')).json()
  assert.equal((await post('review',{id:state.tasks[0].id,revision:1,checks:[true,false]})).status,400)
+ const duplicateInput={text:'请生成登录用例：有效手机号登录成功和无效验证码失败。'}
+ const [firstTask,secondTask]=await Promise.all([
+  post('task',{input:duplicateInput}).then(r=>r.json()),
+  post('task',{input:duplicateInput}).then(r=>r.json())
+ ])
+ assert.equal(firstTask.id,secondTask.id)
+ assert.ok(firstTask.duplicate||secondTask.duplicate)
+ const forcedTask=await (await post('task',{input:duplicateInput,forceNew:true})).json()
+ assert.notEqual(forcedTask.id,firstTask.id)
  assert.equal((await post('state',{project:'main'}).then(r=>r.json())).tasks.length,0)
  assert.equal((await post('site-config',{url:'http://qa.example.test'})).status,400)
  const siteConfig=await (await post('site-config',{url:'https://qa.example.test/'})).json()

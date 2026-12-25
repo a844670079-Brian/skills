@@ -66,7 +66,7 @@ function App(){
    const res=await api(action,body);await load();if(after)after(res);else show(null);alert(msg||'已保存')
  })}
  async function copy(s){try{await navigator.clipboard.writeText(s);alert('已复制到剪贴板')}catch{alert('无法复制，请允许浏览器使用剪贴板')}}
- function submit(input,copyOnly=false){
+ function submit(input,copyOnly=false,forceNew=false){
   input={...input,model,knowledge}
   perform(async()=>{
    if(copyOnly)return copy((await api('copy',{input})).prompt)
@@ -79,8 +79,9 @@ function App(){
     const dest=model==='chatgpt'?'ChatGPT（使用本机 Codex 登录和额度）':data.model.base+' · '+data.model.model
     if(!window.confirm('主任务材料和技能指令将发送给 '+dest+'。辅助步骤在本地完成。请先检查敏感内容。\n引用知识摘录：'+(refs.join('、')||'无')+'\n继续分析吗？'))return
    }
-   const r=await api('task',{input})
+   const r=await api('task',{input,forceNew})
    await load();go('task',r.id)
+   if(r.duplicate)alert('检测到相同任务正在生成或刚刚完成，已复用原任务，没有重复创建。')
   },copyOnly?'正在整理':'正在分析任务')
  }
  if(!data)return <div className="empty">{message||'正在打开工作台…'}</div>
@@ -186,11 +187,11 @@ function HistoryView({reports=false}){
  return <><Header title={reports?'测试报告':'任务记录'}>{reports&&<button className="primary" onClick={()=>show({type:'form',id:'report'})}><Plus/>生成报告</button>}</Header><div className="row filters"><input type="search" placeholder="搜索标题、内容或技能" value={q} onChange={e=>set(e.target.value)}/><select value={filter} onChange={e=>choose(e.target.value)}><option value="">全部状态</option><option>待复核</option><option>已复核</option></select></div><TaskList tasks={tasks}/></>
 }
 function Reports(){return <HistoryView reports/>}
-function Form({id,close,values=[]}){
+function Form({id,close,values=[],forceNew=false}){
  const {data,submit,copy,alert,model}=useApp()
  const d=find(data,id),[v,set]=state(d.labels.map((_,i)=>values[i]||''))
  function edit(i,s){set(old=>old.map((x,j)=>i===j?s:x))}
- function run(c){const missing=d.labels.find((l,i)=>i<d.required&&!v[i].trim());if(missing)return alert('请填写'+missing);submit({id,values:v},c)}
+ function run(c){const missing=d.labels.find((l,i)=>i<d.required&&!v[i].trim());if(missing)return alert('请填写'+missing);submit({id,values:v},c,forceNew)}
  return <Modal title={<><Icon id={id}/>{tags[id]}</>} close={close} wide><div className="modal-body stack">
  <div className="row wrap"><button className="link" onClick={()=>set(d.example)}><WandSparkles/>填入示例</button><div className="fill"/><button className="link" onClick={()=>run(true)}><Copy/>复制给 Codex</button></div>
  {d.labels.map((label,i)=><label className="field" key={label}><span>{label}{i<d.required&&<b> *</b>}</span><textarea rows={i?2:4} placeholder={d.example[i]} value={v[i]} onChange={e=>edit(i,e.target.value)}/></label>)}
@@ -338,7 +339,7 @@ function Task({task:t}){
  <section className="panel block">
  <div className="row wrap">{t.steps.map((s,i)=><button key={s.id} className="link" onClick={()=>document.getElementById(s.id)?.scrollIntoView({block:'start'})}>{i>0&&<ChevronRight/>}{i+1}. {tags[s.id]}</button>)}</div>
  <details><summary>原始输入与复核记录</summary><div className="text">{t.content}</div>{t.review&&<p>复核时间 {when(t.review.date)}　{t.review.note}</p>}</details>
- <div className="row wrap noprint"><button className="soft" onClick={()=>submit(t.input,true)}><Copy/>复制给 Codex</button><button className="soft" onClick={()=>t.input.id?show({type:'form',id:t.input.id,values:t.input.values}):submit(t.input)}><RotateCcw/>重新生成</button>
+ <div className="row wrap noprint"><button className="soft" onClick={()=>submit(t.input,true)}><Copy/>复制给 Codex</button><button className="soft" onClick={()=>t.input.id?show({type:'form',id:t.input.id,values:t.input.values,forceNew:true}):submit(t.input,false,true)}><RotateCcw/>重新生成</button>
  <button className="soft" onClick={()=>show({type:'asset',item:{title:t.title,body:md,category:({cases:'历史用例',regression:'历史用例',bug:'历史缺陷',logs:'日志规范',sql:'表结构'})[t.steps[0].id]||'需求文档'}})}><BookOpen/>整理为知识</button></div></section>
  {t.steps.map((s,i)=><section id={s.id} className="panel block" key={s.id}>
  <div className="row wrap"><Icon id={s.id}/><h3>{i+1}. {tags[s.id]}</h3><em>{s.output.risk_level}</em><div className="fill"/>
@@ -411,7 +412,7 @@ function Guide(){
  {[
  ['01　开始新任务','左上角切换到「我的项目」，输入描述或选择技能。Ctrl + Enter 提交，Ctrl + K 搜索。支持导入不超过 6 MB 的 DOCX、XLSX、TXT、日志、SQL、JSON、YAML、CSV 和 Markdown。提取文本限 40000 字。'],
  ['02　选择生成方式','本地规则根据关键词和固定场景生成初稿，支付和验证码有专项规则。其他需求请修改通用用例。选择模型后仅主任务调用一次，最多引用两段各 450 字的知识。长日志自动节选。请先脱敏。也可以复制给 Codex 手动分析。'],
- ['03　执行与复核','在任务详情核对每一步的证据。先修改草稿，再记录执行状态和备注。点击生成报告，补充真实缺陷统计。复核后锁定分析，仍能记录执行进度。导出时会注明复核状态。'],
+ ['03　执行与复核','在任务详情核对每一步的证据。先修改草稿，再记录执行状态和备注。点击生成报告，补充真实缺陷统计。复核后锁定分析，仍能记录执行进度。相同任务短时间重复提交会复用已有记录；要主动重跑，请用任务详情里的「重新生成」。导出时会注明复核状态。'],
  ['04　沉淀项目知识','将有效经验整理为知识并人工发布。知识库按关键词检索，每步最多四条。技能中心可调整触发词和模型指令，发布前自动验证本地案例。'],
  ['05　网页测试','在「网页测试」配置授权的 QA HTTPS 地址，用隔离 Chrome 手动登录。生成步骤前会确认页面文字发送给当前模型；密码框和值不读取。执行只允许受限动作，提交、删除等关键步骤需逐项确认。登录会话保存在本机 data/web-test-profile，请妥善保护。'],
  ['06　数据与备份','本机单用户使用，数据存放于 data/testflow.sqlite。任务包含原始输入，请妥善保管。关闭服务后复制整个 data 文件夹即可备份。密钥与当前 Windows 账户绑定。']].map(([title,p])=><div key={title}><h3>{title}</h3><p>{p}</p></div>)}

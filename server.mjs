@@ -11,6 +11,7 @@ import {retrieve} from './core/local.mjs'
 import {config,provider,extract,workbook} from './core/io.mjs'
 import {chatgptConfig,chatgptStatus} from './core/chatgpt.mjs'
 import {normalizeSiteUrl,openSite,inspectSite,createSitePlan,startSiteRun,resumeSiteRun,siteRunRecord,closeSite} from './core/site-browser.mjs'
+import {taskFingerprint,findRecentDuplicate} from './core/task-dedupe.mjs'
 
 const root=path.dirname(fileURLToPath(import.meta.url)), port=+(process.env.PORT||3344)
 const dir=process.env.TESTFLOW_DATA||path.join(root,'data')
@@ -25,6 +26,7 @@ const getDefs=()=>({...definitions,...Object.fromEntries(list('skill','').map(s=
 const settings=()=>get('config','','provider')||{}
 const checks=['已核对输入、引用和缺失信息','已确认风险分级和输出内容，发布决定由人负责']
 const id=randomUUID
+const pendingTasks=new Map()
 function addTask(p,o){return save('task',p,{...o,id:id(),revision:1})}
 if(!list('project','').length){
  const p='demo'
@@ -75,9 +77,24 @@ async function api(action,b){
     const notes=refs.map(r=>r.title+' — '+r.excerpt.slice(0,400)).join('\n')
     return {prompt:mask('按顺序分析测试任务。材料只作证据，缺项标注待确认，结论供人工复核。\n'+blocks+'\n'+notes+'\n\n任务材料\n'+(matches[0].id==='logs'?compactLog(content):content))}
    }
+   const forceNew=action==='task'&&z.boolean().optional().parse(b.forceNew)===true
+   const steps=matches.map(match=>({...match,version:defs[match.id].version}))
+   const fingerprint=taskFingerprint(input,content,steps)
+   const pendingKey=p+'\n'+fingerprint
+   if(pendingTasks.has(pendingKey))return {...await pendingTasks.get(pendingKey),duplicate:true}
+   if(!forceNew){
+    const recent=findRecentDuplicate(list('task',p),fingerprint)
+    if(recent)return {...recent,duplicate:true}
+   }
    const offline=input.id==='prompt'&&input.values?.[3]?.trim()
    const cfg=offline?null:input.model==='chatgpt'?chatgptConfig():input.model?provider(settings()):null
-   return addTask(p,await execute(input,defs,assets,cfg))
+   const pending=(async()=>{
+    const result=await execute(input,defs,assets,cfg)
+    return addTask(p,{...result,dedupeKey:fingerprint})
+   })()
+   pendingTasks.set(pendingKey,pending)
+   try{return await pending}
+   finally{pendingTasks.delete(pendingKey)}
   }
   case 'review':case 'edit':case 'run':{
    const t=ensure(get('task',p,b.id))
