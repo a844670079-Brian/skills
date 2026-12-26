@@ -11,6 +11,8 @@
 
 相同项目中，输入、生成方式、知识开关、技能版本和知识引用都相同的任务会在生成期间合并；生成完成后两分钟内重复提交会打开已有任务。任务详情里的「重新生成」会明确创建新任务。失败的生成不会留下任务记录。
 
+未来生成的用例和回归清单会按规范化标题去重并保留首次出现的用例；去重结果会提示人工复核。若去重后达不到最低数量，生成会明确失败。既有历史任务不会被修改。
+
 ## 网页读取与受控执行
 
 1. 在「网页测试」中填写你有权测试的 QA 站 HTTPS 地址并确认。地址按项目保存在本机数据库，不写入源码。点击「打开浏览器并登录」会启动独立 Chrome；请在该窗口手动登录，TestFlow 不读取或保存密码。浏览器资料和登录会话保存在 `data/web-test-profile`，应与其他本机凭据一样妥善保护。
@@ -40,3 +42,9 @@ Prompt 测试已提供响应时只在本机核对断言，不调用模型。每�
 ## 设计参考
 
 这是独立实现的本地工作台。七类任务、五类知识和复核流程参考[微信原文](https://mp.weixin.qq.com/s/b_LzhxCKDoeceZ2MqZOtxw)及其 [TestPilot 项目](https://github.com/summerliu90/lemon-TestPilot)。技能文件参考 [Agent Skills 规范](https://agentskills.io/specification)、[Anthropic 的工程实践](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills)和 [QA Skills](https://github.com/joe-qai/qa-skills)。界面检查采用 [Apple Design Skill](https://github.com/dickwu/apple-design-skill) 与 [Apple HIG](https://developer.apple.com/design/human-interface-guidelines)。
+
+## 日志查询
+
+左侧「日志查询」可粘贴、导入日志或选择环境加载标签值。选择服务，输入至少两个字符的 UID、订单号、Trace ID 或关键词，按区分大小写的子串匹配。首个 Loki 数据源最多返回最近 100 条，预览保留末尾 40000 字。切换环境或标签会清空预览。
+
+Windows 服务端使用 ~/.codex/mcp/ 下 grafana-wl 和 grafana-wl-us-prod 的 start.ps1 只读连接。查询不会自动创建任务。自动遮盖仅覆盖部分敏感内容，导入和粘贴保留原文。提交任务会保存输入，分析前请检查脱敏及外发权限。

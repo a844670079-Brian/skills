@@ -13,6 +13,15 @@ export function modelURL(base){
 export function mask(s){
  return s.replace(/(Bearer\s+)[\w._=+/~-]+/ig,'$1***').replace(/((?:password|passwd|api[_-]?key|access[_-]?token|token|secret|authorization|cookie)["']?\s*[:=]\s*["']?)[^"\n,'}]+/ig,'$1***').replace(/\bsk-[A-Za-z0-9_-]{16,}/g,'***').replace(/\b(1[3-9]\d)\d{4}(\d{4})\b/g,'$1****$2')
 }
+export function dedupeCaseTitles(cases){
+ const seen=new Set()
+ return cases.filter(item=>{
+  const title=item.title.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase()
+  if(seen.has(title))return false
+  seen.add(title)
+  return true
+ })
+}
 export async function chat(cfg,system,user,json=false){
  if(cfg.kind==='chatgpt')return chatgpt(system,user)
  const headers={'Content-Type':'application/json'}
@@ -72,6 +81,15 @@ export async function execute(input,defs=definitions,assets=[],cfg=null){
    if(!response)throw Error('本地断言需要填写已有响应，或选择模型现场生成响应')
    data={...assertions(response,v[2]),risk_level:'P2',human_review_points:['人工确认断言覆盖和事实准确性'],need_more_info:[]}
   }else data=useModel?await generate(cfg,d,mask(material),clean):local(d.id,content,v,refs,steps)
+  if(['cases','regression'].includes(d.id)&&Array.isArray(data?.cases)&&data.cases.every(x=>typeof x?.title==='string')){
+   const cases=dedupeCaseTitles(data.cases)
+   if(cases.length!==data.cases.length){
+    if(cases.length<(d.id==='regression'?6:3))throw Error('按标题去重后用例不足最低数量，未保存；请补充不同测试场景后重试。')
+    if(d.id==='regression'&&new Set(cases.filter(x=>x.category==='必测').map(x=>x.title)).size<6)throw Error('按标题去重后回归清单不足 6 个不同的必测项，未保存；请补充不同场景后重试。')
+    data={...data,cases}
+    if(Array.isArray(data.human_review_points))data.human_review_points=[...data.human_review_points.slice(0,49),'已按标题去重并保留首次出现的用例；请复核是否存在同标题但前置条件或预期不同的场景。']
+   }
+  }
   let output=validate(d.id,data)
   if(d.id==='bug') output.related_history_bugs=clean.filter(r=>r.category==='历史缺陷').map(x=>x.title)
   if(useModel&&material!==content)output.human_review_points.push('长日志已节选，请结合原始输入核对遗漏事件。')

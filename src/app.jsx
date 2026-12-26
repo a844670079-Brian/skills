@@ -5,7 +5,7 @@ import {LayoutDashboard,ListChecks,History,BookOpen,Blocks,Settings2,PanelLeft,C
 const ctx=createContext()
 const useApp=()=>useContext(ctx)
 const icons={cases:ClipboardCheck,bug:Bug,logs:ScrollText,sql:Database,regression:RefreshCcw,report:ChartNoAxesCombined,prompt:Braces}
-const routes={home:['工作台',LayoutDashboard],history:['任务记录',History],cases:['测试用例',ListChecks],report:['测试报告',FileText],site:['网页测试',Monitor],knowledge:['知识库',BookOpen],skills:['技能中心',Blocks],settings:['模型设置',Settings2],help:['使用指南',CircleHelp],task:['任务详情',ClipboardCheck]}
+const routes={home:['工作台',LayoutDashboard],history:['任务记录',History],cases:['测试用例',ListChecks],report:['测试报告',FileText],site:['网页测试',Monitor],logquery:['日志查询',ScrollText],knowledge:['知识库',BookOpen],skills:['技能中心',Blocks],settings:['模型设置',Settings2],help:['使用指南',CircleHelp],task:['任务详情',ClipboardCheck]}
 const tags={cases:'用例生成',bug:'Bug 分析',logs:'日志排查',sql:'SQL 分析',regression:'回归清单',report:'测试报告',prompt:'Prompt 测试'}
 const when=t=>new Date(t).toLocaleString('sv-SE').slice(5,16)
 const nameOf=x=>x.review?'已复核':'待复核'
@@ -87,7 +87,7 @@ function App(){
  if(!data)return <div className="empty">{message||'正在打开工作台…'}</div>
  const value={data,api,project,modal,show,go,submit,perform,mutate,alert,load,copy,model,setModel,knowledge,toggle,busy,change}
  const task=data.tasks.find(t=>t.id===detail)
- const views={home:Home,history:HistoryView,cases:Cases,report:Reports,site:SiteTesting,skills:Skills,knowledge:Knowledge,settings:Settings,help:Guide,task:Task}
+ const views={home:Home,history:HistoryView,cases:Cases,report:Reports,site:SiteTesting,logquery:LogQuery,skills:Skills,knowledge:Knowledge,settings:Settings,help:Guide,task:Task}
  const Page=views[page],panel={project:Projects,search:SearchBox,form:Form,asset:Asset,skill:Skill,review:Review,edit:Edit,run:Run}[modal?.type]
  const projectName=data.projects.find(p=>p.id===project)?.name
  function nav(k){
@@ -98,7 +98,7 @@ function App(){
  return <ctx.Provider value={value}><div className={'shell '+(fold?'fold':'')}>
  <aside><button className="brand" onClick={()=>go('home')}><img src="/logo.svg" alt=""/><strong>TestFlow</strong></button>
  <button className="project" aria-label="切换项目" onClick={()=>show({type:'project'})} title="切换项目"><FolderKanban/><span>{projectName}</span><ChevronsUpDown size={15}/></button>
- <div className="group">工作空间</div>{['home','history','cases','report','site'].map(nav)}
+ <div className="group">工作空间</div>{['home','history','cases','report','site','logquery'].map(nav)}
  <div className="group">资源管理</div>{['knowledge','skills'].map(nav)}
  <div className="fill"/>{nav('help')}{nav('settings')}
  <div className="machine"><span className="online"/><span>本地服务运行中</span></div></aside>
@@ -225,6 +225,42 @@ function Cases(){
  <div className="row filters"><input placeholder="搜索用例内容" type="search" value={q} onChange={e=>set(e.target.value)}/><select value={filter} onChange={e=>choose(e.target.value)}><option value="">全部状态</option>{['通过','失败','阻塞','未执行'].map(x=><option key={x}>{x}</option>)}</select></div>
  {rows.map(([t,s])=><section className="panel block" key={t.id+s.id}><button className="line" onClick={()=>go('task',t.id)}><Icon id={s.id}/>{t.title}<ChevronRight/></button><CaseRows {...{t,s,q,filter}}/></section>)}{!rows.length&&<Empty/>}</>
 }
+function LogQuery(){
+ const {api,perform,submit,show,alert}=useApp()
+ const [env,environment]=state('test'),[label,field]=state('service_name'),[services,list]=state([]),[service,choose]=state('')
+ const [keyword,filter]=state(''),[minutes,period]=state(15),[body,edit]=state(''),[range,time]=state(''),[note,status]=state('')
+ function reset(){list([]);choose('');status('');edit('');time('')}
+ function query(mode){
+  if(mode==='logs'&&body&&!confirm('查询结果将替换当前预览，继续吗？'))return
+  perform(async()=>{
+   status('')
+   try{
+    const r=await api('grafana',{mode,env,label,service,keyword,minutes})
+    if(mode==='services'){list(r.services);choose('');status('找到 '+r.services.length+' 个标签值，请选择查询范围');return}
+    edit(r.body);time(r.range);status(r.count?'返回 '+r.count+' 条'+(r.truncated?'，仅保留末尾 40000 字':''):'没有匹配日志，请调整条件')
+   }catch(e){status(e.message)}
+  },'正在查询 Grafana')
+ }
+ return <><Header title="日志查询" sub="Grafana · Loki　按标签限定范围，返回最近 100 条匹配日志"/>
+ <section className="panel block" style={{display:'grid',gap:16}}>
+ <div className="row" style={{flexWrap:'wrap'}}>
+ <select aria-label="日志环境" value={env} onChange={e=>{environment(e.target.value);reset()}}><option value="test">WL 测试</option><option value="us">WL 美国生产</option></select>
+ <select aria-label="日志标签" value={label} onChange={e=>{field(e.target.value);reset()}}>{['service_name','service','namespace','job','container'].map(x=><option key={x}>{x}</option>)}</select>
+ <button className="soft" onClick={()=>query('services')}>加载标签值</button>
+ <select aria-label="标签值" value={service} onChange={e=>choose(e.target.value)}><option value="">选择标签值</option>{services.map(s=><option key={s}>{s}</option>)}</select></div>
+ <div className="row" style={{flexWrap:'wrap'}}><input style={{flex:1,minWidth:180}} placeholder="UID、订单号、Trace ID 或关键词（区分大小写）" maxLength={150} value={keyword} onChange={e=>filter(e.target.value)}/>
+ <select aria-label="查询时间" value={minutes} onChange={e=>period(+e.target.value)}>{[5,15,30,60,180].map(m=><option value={m} key={m}>近 {m} 分钟</option>)}</select>
+ <button className="primary" disabled={!service||keyword.trim().length<2} onClick={()=>query('logs')}><Search/>查询日志</button></div>
+ {note&&<div role="status">{note}</div>}
+ <Header title="日志预览" sub={range||'也可以直接粘贴日志或导入文件'}><UploadText compact onText={s=>{edit(s);time('');status('')}}/></Header>
+ <textarea aria-label="日志预览" style={{width:'100%',minHeight:240,fontFamily:'monospace'}} maxLength={40000} value={body} placeholder="在这里粘贴日志，或先查询 Grafana" onChange={e=>{edit(e.target.value);if(!e.target.value){time('');status('')}}}/>
+ <small>查询会遮盖部分敏感信息，手动导入保留原文。请先检查并删除敏感内容，分析后输入会保存到本机任务中。外部模型可能接收日志片段。</small>
+ <div className="row" style={{flexWrap:'wrap'}}><Engine/><div className="fill"/>
+ <button className="soft" disabled={!body.trim()} onClick={()=>show({type:'form',id:'bug',values:['',body,range]})}>整理为 Bug</button>
+ <button className="primary" disabled={!body.trim()} onClick={()=>submit({id:'logs',values:[body,'',range]})}>分析日志<ArrowRight/></button></div>
+ </section></>
+}
+
 function SiteTesting(){
  const {api,perform,alert,model,data,project,load}=useApp()
  const [url,setUrl]=state(data.siteUrl),[caseText,setCase]=state(''),[snapshot,setSnapshot]=state(),[plan,setPlan]=state(),[run,setRun]=state()

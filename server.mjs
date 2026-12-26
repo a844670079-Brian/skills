@@ -1,3 +1,4 @@
+import {grafana} from './core/grafana.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -53,6 +54,7 @@ async function api(action,b){
  const p=b.project,defs=getDefs(),assets=list('asset',p)
  ensure(get('project','',p),'项目不存在，请重新选择')
  switch(action){
+  case 'grafana':return grafana(b)
   case 'chatgpt-status':return chatgptStatus(b.refresh===true)
   case 'state':return {projects:list('project',''),tasks:list('task',p).sort((a,b)=>b.created-a.created),assets,defs:Object.values(defs).map(formatDef),categories,payment,checks,model:config(settings()),siteUrl:get('site',p,'config')?.url||'',siteRuns:list('browser-run',p).slice(0,20)}
   case 'project':{
